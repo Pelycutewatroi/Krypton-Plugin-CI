@@ -1,0 +1,23 @@
+diff --git a/src/gl/shader.c b/src/gl/shader.c
+index d8c1533..33f4ca3 100644
+--- a/src/gl/shader.c
++++ b/src/gl/shader.c
+@@ -724,14 +724,15 @@ void APIENTRY_GL4ES gl4es_glShaderSource(GLuint shader, GLsizei count, const GLc
+                     // bool isBSL = first_three_lines_contains_BSL(glshader->source);
+                     bool isBuiltInVariableConverted = is_glsl_builtin_converted(glshader->source);
+                     remove_before_version(glshader->source);
+-                    char* convertedSource = glshader->source;
++                    bool usesFragColor = glshader->type == GL_FRAGMENT_SHADER && contains_glFragColor(glshader->source);
++                    char* convertedSource = isBuiltInVariableConverted ? strdup(glshader->source) : NULL;
+                     if (!isBuiltInVariableConverted)
+                         convertedSource = ConvertShaderBuiltInVariableOnly(
+-                            convertedSource, glshader->type == GL_VERTEX_SHADER ? 1 : 0, &glshader->need,
++                            glshader->source, glshader->type == GL_VERTEX_SHADER ? 1 : 0, &glshader->need,
+                             isBuiltInVariableConverted ? 0 : 1);
+                     free(glshader->source);
+                     if (glshader->type == GL_FRAGMENT_SHADER) {
+-                        if (contains_glFragColor(glshader->source)) {
++                        if (usesFragColor) {
+                             convertedSource = replace_glFragColor(convertedSource);
+                             convertedSource = insert_gl_FragColor_if_missing(convertedSource);
+                         } else {

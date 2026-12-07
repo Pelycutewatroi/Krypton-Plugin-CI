@@ -1,0 +1,12 @@
+diff --git a/src/gl/fpe.c b/src/gl/fpe.c
+index 721c3ff..db0709f 100644
+--- a/src/gl/fpe.c
++++ b/src/gl/fpe.c
+@@ -1478,6 +1478,7 @@ void realize_glenv(int ispoint, int first, int count, GLenum type, const void* i
+                 // array case
+                 void* ptr = (void*)((uintptr_t)w->pointer + ((w->buffer) ? (uintptr_t)w->buffer->data : 0));
+                 if (dirty || v->size != w->size || v->type != w->type || v->normalized != w->normalized ||
++                    v->integer != w->integer ||
+                     v->stride != w->stride || v->buffer != w->buffer || (w->real_buffer == 0 && v->pointer != ptr) ||
+                     v->real_buffer != w->real_buffer || (w->real_buffer != 0 && v->real_pointer != w->real_pointer) ||
+                     w->real_buffer != glstate->bind_buffer.array) {
