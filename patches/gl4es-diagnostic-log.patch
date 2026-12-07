@@ -1,0 +1,920 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index c0a2433..52468c5 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -98,6 +98,7 @@ set(C_SRC_FILES
+     src/gl/listrl.c
+     src/gl/loader.c
+     src/gl/logs.c
++    src/gl/ngg_log.c
+     src/gl/matrix.c
+     src/gl/matvec.c
+     src/gl/oldprogram.c
+diff --git a/src/egl/egl.c b/src/egl/egl.c
+index ec1e920..3f82804 100644
+--- a/src/egl/egl.c
++++ b/src/egl/egl.c
+@@ -1,6 +1,7 @@
+ 
+ #include "egl.h"
+ #include "../gl/loader.h"
++#include "../gl/ngg_log.h"
+ #include "../glx/hardext.h"
+ 
+ #ifndef AliasExport
+@@ -190,6 +191,7 @@ EGLBoolean gl4es_eglWaitNative(EGLint engine) {
+ }
+ 
+ EGLBoolean gl4es_eglSwapBuffers(EGLDisplay dpy, EGLSurface surface) {
++    ngg_log_frame("eglSwapBuffers");
+     LOAD_EGL(eglSwapBuffers);
+     return egl_eglSwapBuffers(dpy, surface);
+ }
+diff --git a/src/gl/buffers.c b/src/gl/buffers.c
+index 11df966..b3a0c15 100644
+--- a/src/gl/buffers.c
++++ b/src/gl/buffers.c
+@@ -11,6 +11,7 @@
+ #include "glstate.h"
+ #include "logs.h"
+ #include "init.h"
++#include "ngg_log.h"
+ #include "loader.h"
+ 
+ // #define DEBUG
+@@ -191,6 +192,7 @@ void APIENTRY_GL4ES gl4es_glBindBuffer(GLenum target, GLuint buffer) {
+ 
+ void APIENTRY_GL4ES gl4es_glBufferData(GLenum target, GLsizeiptr size, const GLvoid* data, GLenum usage) {
+     DBG(SHUT_LOGD("glBufferData(%s, %zi, %p, %s)\n", PrintEnum(target), size, data, PrintEnum(usage));)
++    { glbuffer_t* _ngg = getbuffer_buffer(target); ngg_log_buffer_data("Data", target, _ngg?_ngg->buffer:0, (long long)size, data, usage); }
+     if (!buffer_target(target)) {
+         errorShim(GL_INVALID_ENUM);
+         return;
+@@ -320,6 +322,7 @@ void APIENTRY_GL4ES gl4es_glBufferSubData(GLenum target, GLintptr offset, GLsize
+     }
+ 
+     if (target == GL_ARRAY_BUFFER) VaoSharedClear(glstate->vao);
++    ngg_log_buffer_subdata("SubData", target, buff->buffer, (long long)offset, (long long)size, data);
+ 
+     if (offset < 0 || size < 0 || offset + size > buff->size) {
+         errorShim(GL_INVALID_VALUE);
+@@ -378,6 +381,7 @@ void APIENTRY_GL4ES gl4es_glDeleteBuffers(GLsizei n, const GLuint* buffers) {
+         glbuffer_t* buff;
+         for (int i = 0; i < n; i++) {
+             GLuint t = buffers[i];
++            ngg_log_buffer_delete(t);
+             DBG(SHUT_LOGD("\t deleting %d\n", t);)
+             if (t) { // don't allow to remove default one
+                 k = kh_get(buff, list, t);
+@@ -544,6 +548,7 @@ GLboolean APIENTRY_GL4ES gl4es_glUnmapBuffer(GLenum target) {
+         errorShim(GL_INVALID_VALUE);
+         return GL_FALSE;
+     }
++    ngg_log_buffer_map("Unmap", target, buff->buffer, 0, 0, 0);
+     noerrorShim();
+ 
+     if (buff->real_buffer &&
+@@ -688,6 +693,7 @@ void* APIENTRY_GL4ES gl4es_glMapBufferRange(GLenum target, GLintptr offset, GLsi
+         errorShim(GL_INVALID_VALUE);
+         return NULL; // Should generate an error!
+     }
++    ngg_log_buffer_map("MapRange", target, buff->buffer, (long long)offset, (long long)length, (int)access);
+     if (buff->mapped) {
+         errorShim(GL_INVALID_OPERATION);
+         return NULL;
+@@ -753,6 +759,7 @@ void APIENTRY_GL4ES gl4es_glCopyBufferSubData(GLenum readTarget, GLenum writeTar
+         errorShim(GL_INVALID_VALUE);
+         return;
+     }
++    ngg_log_buffer_copy(readTarget, writeTarget, readbuff?readbuff->buffer:0, writebuff?writebuff->buffer:0, (long long)readOffset, (long long)writeOffset, (long long)size);
+ 
+     if ((writebuff->ranged && !(writebuff->access & GL_MAP_PERSISTENT_BIT)) && readTarget != GL_COPY_READ_BUFFER) {
+         errorShim(GL_INVALID_OPERATION);
+diff --git a/src/gl/drawing.c b/src/gl/drawing.c
+index bf0b9fe..e663281 100644
+--- a/src/gl/drawing.c
++++ b/src/gl/drawing.c
+@@ -9,6 +9,7 @@
+ #include "list.h"
+ #include "loader.h"
+ #include "logs.h"
++#include "ngg_log.h"
+ #include "render.h"
+ 
+ // #define DEBUG
+@@ -482,6 +483,7 @@ if(count>500000) return;
+ 
+ void APIENTRY_GL4ES gl4es_glDrawRangeElements(GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type,
+                                               const void* indices) {
++    ngg_log_draw_elements("glDrawRangeElements", mode, count, type, indices, 0);
+     DBG(SHUT_LOGD("glDrawRangeElements(%s, %i, %i, %i, %s, @%p), inlist=%i, pending=%d\n", PrintEnum(mode), start, end,
+                   count, PrintEnum(type), indices, (glstate->list.active) ? 1 : 0, glstate->list.pending);)
+     count = adjust_vertices(mode, count);
+@@ -591,6 +593,7 @@ AliasExport(void, glDrawRangeElements, EXT,
+             (GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type, const void* indices));
+ 
+ void APIENTRY_GL4ES gl4es_glDrawElements(GLenum mode, GLsizei count, GLenum type, const GLvoid* indices) {
++    ngg_log_draw_elements("glDrawElements", mode, count, type, indices, 0);
+     DBG(SHUT_LOGD("glDrawElements(%s, %d, %s, %p), vtx=%p map=%p, pending=%d\n", PrintEnum(mode), count,
+                   PrintEnum(type), indices, (glstate->vao->vertex) ? glstate->vao->vertex->data : NULL,
+                   (glstate->vao->elements) ? glstate->vao->elements->data : NULL, glstate->list.pending);)
+@@ -703,6 +706,7 @@ void APIENTRY_GL4ES gl4es_glDrawElements(GLenum mode, GLsizei count, GLenum type
+ AliasExport(void, glDrawElements, , (GLenum mode, GLsizei count, GLenum type, const GLvoid* indices));
+ 
+ void APIENTRY_GL4ES gl4es_glDrawArrays(GLenum mode, GLint first, GLsizei count) {
++    ngg_log_draw_arrays("glDrawArrays", mode, first, count, 1);
+     DBG(SHUT_LOGD("glDrawArrays(%s, %d, %d), list=%p pending=%d\n", PrintEnum(mode), first, count, glstate->list.active,
+                   glstate->list.pending);)
+     // special check for QUADS and TRIANGLES that need multiple of 4 or 3 vertex...
+@@ -1069,6 +1073,7 @@ void internal_glDrawElementsBaseVertex_gles32(GLenum mode, GLsizei count, GLenum
+ 
+ void APIENTRY_GL4ES gl4es_glDrawElementsBaseVertex(GLenum mode, GLsizei count, GLenum type, const void* indices,
+                                                    GLint basevertex) {
++    ngg_log_draw_elements("glDrawElementsBaseVertex", mode, count, type, indices, basevertex);
+     DBG(SHUT_LOGD("glDrawElementsBaseVertex(%s, %d, %s, %p, %d), vtx=%p map=%p, pending=%d\n", PrintEnum(mode), count,
+                   PrintEnum(type), indices, basevertex, (glstate->vao->vertex) ? glstate->vao->vertex->data : NULL,
+                   (glstate->vao->elements) ? glstate->vao->elements->data : NULL, glstate->list.pending);)
+@@ -1270,6 +1275,7 @@ void init_internal_glDrawElementsBaseVertex() {
+ 
+ void gl4es_glMultiDrawElementsBaseVertex(GLenum mode, const GLsizei* counts, GLenum type, const void* const* indices,
+                                          GLsizei primcount, const GLint* basevertex) {
++    ngg_log_draw_elements_multi("MultiDrawElementsBaseVertex", mode, primcount, type, indices, counts, basevertex);
+     DBG(SHUT_LOGD("glMultiDrawElementsBaseVertex(%s, %p, %s, @%p, %d, @%p), inlist=%i, pending=%d\n", PrintEnum(mode),
+                   counts, PrintEnum(type), indices, primcount, basevertex, (glstate->list.active) ? 1 : 0,
+                   glstate->list.pending);)
+@@ -1404,6 +1410,7 @@ AliasExport(void, glDrawRangeElementsBaseVertex, ARB,
+             (GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type, const void* indices, GLint basevertex));
+ 
+ void APIENTRY_GL4ES gl4es_glDrawArraysInstanced(GLenum mode, GLint first, GLsizei count, GLsizei primcount) {
++    ngg_log_draw_arrays("glDrawArraysInstanced", mode, first, count, primcount);
+     DBG(SHUT_LOGD("glDrawArraysInstanced(%s, %d, %d, %d), list=%p pending=%d\n", PrintEnum(mode), first, count,
+                   primcount, glstate->list.active, glstate->list.pending);)
+     count = adjust_vertices(mode, count);
+@@ -1503,6 +1510,7 @@ AliasExport(void, glDrawArraysInstanced, ARB, (GLenum mode, GLint first, GLsizei
+ 
+ void APIENTRY_GL4ES gl4es_glDrawElementsInstanced(GLenum mode, GLsizei count, GLenum type, const void* indices,
+                                                   GLsizei primcount) {
++    ngg_log_draw_elements("glDrawElementsInstanced", mode, count, type, indices, 0);
+     DBG(SHUT_LOGD("glDrawElementsInstanced(%s, %d, %s, %p, %d), list=%p pending=%d\n", PrintEnum(mode), count,
+                   PrintEnum(type), indices, primcount, glstate->list.active, glstate->list.pending);)
+     count = adjust_vertices(mode, count);
+@@ -1613,6 +1621,7 @@ AliasExport(void, glDrawElementsInstanced, ARB,
+ 
+ void APIENTRY_GL4ES gl4es_glDrawElementsInstancedBaseVertex(GLenum mode, GLsizei count, GLenum type,
+                                                             const void* indices, GLsizei primcount, GLint basevertex) {
++    ngg_log_draw_elements("glDrawElementsInstancedBaseVertex", mode, count, type, indices, basevertex);
+     DBG(SHUT_LOGD("glDrawElementsInstanceBaseVertex(%s, %d, %s, %p, %d, %d), vtx=%p map=%p, pending=%d\n",
+                   PrintEnum(mode), count, PrintEnum(type), indices, primcount, basevertex,
+                   (glstate->vao->vertex) ? glstate->vao->vertex->data : NULL,
+diff --git a/src/gl/fpe.c b/src/gl/fpe.c
+index db0709f..70ace52 100644
+--- a/src/gl/fpe.c
++++ b/src/gl/fpe.c
+@@ -9,6 +9,7 @@
+ #include "loader.h"
+ #include "matrix.h"
+ #include "matvec.h"
++#include "ngg_log.h"
+ #include "program.h"
+ #include "shader.h"
+ #include "shaderconv.h"
+@@ -1527,6 +1528,7 @@ void realize_glenv(int ispoint, int first, int count, GLenum type, const void* i
+                     }
+                     DBG(DBGLOGD("using Buffer %d\n", v->real_buffer);)
+                     bindBuffer(GL_ARRAY_BUFFER, v->real_buffer);
++                    ngg_log_attr_spec(i, v->size, v->type, v->normalized, v->integer, v->stride, v->pointer, v->real_buffer);
+ 
+                     if (v->integer) {
+                         if (gles_glVertexAttribIPointer)
+diff --git a/src/gl/ngg_log.c b/src/gl/ngg_log.c
+new file mode 100644
+index 0000000..1c2e25e
+--- /dev/null
++++ b/src/gl/ngg_log.c
+@@ -0,0 +1,628 @@
++/*
++ * NG-GL4ES exhaustive renderer diagnostic logger.
++ *
++ * Writes real-time, per-frame, per-draw state to files under
++ *   /sdcard/Download/Krypton-Fixed/renderer-log/
++ * (falls back to other locations if external storage is not writable).
++ *
++ * This is intentionally heavy: it is meant as a one-shot forensic build to
++ * capture corrupted geometry (huge triangles) at the draw-call level.
++ */
++#include <stdio.h>
++#include <stdlib.h>
++#include <stdarg.h>
++#include <string.h>
++#include <stdint.h>
++#include <unistd.h>
++#include <time.h>
++#include <errno.h>
++#include <sys/stat.h>
++#include <sys/types.h>
++#include <pthread.h>
++#include <android/log.h>
++
++#include "gl4es.h"
++#include "../glx/hardext.h"
++#include "glstate.h"
++#include "buffers.h"
++#include "program.h"
++#include "shader.h"
++#include "enum_info.h"
++#include "ngg_log.h"
++
++static pthread_mutex_t g_mtx = PTHREAD_MUTEX_INITIALIZER;
++static int g_inited = 0;
++static int g_disabled = 0;
++
++static FILE* g_fp = NULL;       /* per-draw / state log */
++static FILE* g_anom = NULL;     /* anomalies only */
++static FILE* g_shader = NULL;   /* shader sources */
++static char g_dir[512] = {0};
++static char g_fp_path[600] = {0};
++
++static long long g_log_bytes = 0;
++static long long g_log_limit = 256LL * 1024 * 1024; /* per file */
++static unsigned long long g_frame = 0;
++static unsigned long long g_draw = 0;
++static unsigned long long g_anomalies = 0;
++static unsigned int g_cur_prog = 0;
++static unsigned long long g_frame_draws = 0;
++static int g_maxchildren = 4096;
++
++static const char* MODE_NAME(GLenum m) {
++    switch (m) {
++    case GL_POINTS: return "POINTS";
++    case GL_LINES: return "LINES";
++    case GL_LINE_LOOP: return "LINE_LOOP";
++    case GL_LINE_STRIP: return "LINE_STRIP";
++    case GL_TRIANGLES: return "TRIANGLES";
++    case GL_TRIANGLE_STRIP: return "TRIANGLE_STRIP";
++    case GL_TRIANGLE_FAN: return "TRIANGLE_FAN";
++    case GL_QUADS: return "QUADS";
++#ifdef GL_QUAD_STRIP
++    case GL_QUAD_STRIP: return "QUAD_STRIP";
++#endif
++#ifdef GL_POLYGON
++    case GL_POLYGON: return "POLYGON";
++#endif
++    default: return "MODE?";
++    }
++}
++
++static const char* TYPE_NAME(GLenum t) {
++    switch (t) {
++    case GL_UNSIGNED_BYTE: return "UBYTE";
++    case GL_BYTE: return "BYTE";
++    case GL_UNSIGNED_SHORT: return "USHORT";
++    case GL_SHORT: return "SHORT";
++    case GL_UNSIGNED_INT: return "UINT";
++    case GL_INT: return "INT";
++    case GL_FLOAT: return "FLOAT";
++    case GL_DOUBLE: return "DOUBLE";
++    case GL_HALF_FLOAT: return "HALF";
++    case GL_BGRA: return "BGRA";
++    default: return "TYPE?";
++    }
++}
++
++static int index_size(GLenum t) {
++    switch (t) {
++    case GL_UNSIGNED_BYTE: return 1;
++    case GL_UNSIGNED_SHORT: return 2;
++    case GL_UNSIGNED_INT: return 4;
++    default: return 4;
++    }
++}
++
++static unsigned long long read_index(const unsigned char* p, GLenum t) {
++    if (t == GL_UNSIGNED_BYTE) return (unsigned long long)(*(const uint8_t*)p);
++    if (t == GL_UNSIGNED_SHORT) return (unsigned long long)(*(const uint16_t*)p);
++    return (unsigned long long)(*(const uint32_t*)p);
++}
++
++static void ts(char* out, size_t n) {
++    struct timespec tp;
++    clock_gettime(CLOCK_MONOTONIC, &tp);
++    snprintf(out, n, "%ld.%06ld", (long)tp.tv_sec, (long)(tp.tv_nsec / 1000));
++}
++
++static int write_file(const char* path, const char* s) {
++    FILE* f = fopen(path, "wb");
++    if (!f) return 0;
++    fwrite(s, 1, strlen(s), f);
++    fclose(f);
++    return 1;
++}
++
++static void open_all(const char* dir) {
++    char p[700];
++    snprintf(p, sizeof(p), "%s/ngg-draw-%ld.log", dir, (long)getpid());
++    g_fp = fopen(p, "wb");
++    if (g_fp) {
++        snprintf(g_fp_path, sizeof(g_fp_path), "%s", p);
++        setvbuf(g_fp, NULL, _IOFBF, 8 * 1024 * 1024);
++    }
++    snprintf(p, sizeof(p), "%s/ngg-anomalies-%ld.log", dir, (long)getpid());
++    g_anom = fopen(p, "wb");
++    if (g_anom) setvbuf(g_anom, NULL, _IOFBF, 1024 * 1024);
++    snprintf(p, sizeof(p), "%s/ngg-shaders-%ld.log", dir, (long)getpid());
++    g_shader = fopen(p, "wb");
++    if (g_shader) setvbuf(g_shader, NULL, _IOFBF, 1024 * 1024);
++}
++
++static int try_dir(const char* dir) {
++    mkdir(dir, 0777);
++    char test[700];
++    snprintf(test, sizeof(test), "%s/.write_test", dir);
++    FILE* f = fopen(test, "wb");
++    if (!f) return 0;
++    fputc('x', f);
++    fclose(f);
++    unlink(test);
++    return 1;
++}
++
++void ngg_log_init(void) {
++    if (g_inited) return;
++    g_inited = 1;
++
++    const char* envdir = getenv("NGG_RENDER_LOG_DIR");
++    const char* base[] = {
++        envdir,
++        "/sdcard/Download/Krypton-Fixed/renderer-log",
++        "/storage/emulated/0/Download/Krypton-Fixed/renderer-log",
++        "/data/data/com.bzlzhh.plugin.ngg/files/renderer-log",
++        "/data/local/tmp/renderer-log",
++    };
++    for (unsigned i = 0; i < sizeof(base) / sizeof(base[0]); i++) {
++        if (!base[i] || !base[i][0]) continue;
++        if (try_dir(base[i])) {
++            snprintf(g_dir, sizeof(g_dir), "%s", base[i]);
++            break;
++        }
++    }
++
++    if (!g_dir[0]) {
++        g_disabled = 1;
++        return;
++    }
++
++    char envmb[64];
++    if (getenv("NGG_LOG_MB")) {
++        long mb = atol(getenv("NGG_LOG_MB"));
++        if (mb > 0) g_log_limit = (long long)mb * 1024 * 1024;
++    }
++    if (getenv("NGG_LOG_MAXCHILD")) {
++        int mx = atoi(getenv("NGG_LOG_MAXCHILD"));
++        if (mx > 0) g_maxchildren = mx;
++    }
++
++    open_all(g_dir);
++
++    char info[2048];
++    snprintf(info, sizeof(info),
++             "NG-GL4ES diagnostic log\n"
++             "dir=%s\n"
++             "pid=%ld build=%s %s\n"
++             "files: ngg-draw-<pid>.log (every draw), ngg-anomalies-<pid>.log "
++             "(only suspicious draws), ngg-shaders-<pid>.log (shader sources)\n"
++             "each file capped ~%lld MB\n"
++             "format:\n"
++             "  FRAME n @t draws=..\n"
++             "  DRAW f=.. #=.. prog=.. vsh=.. fsh=.. tag=.. mode=.. type=.. count=.. "
++             "basevertex=.. primcount=..\n"
++             "    ATTR i=.. size=.. type=.. norm=.. int=.. stride=.. ptr=.. buf=.. "
++             "bufreal=.. bufsize=.. v0=..\n"
++             "    IDX ebo=.. eboReal=.. eboSize=.. first=[..] min=.. max=.. oob=..\n",
++             g_dir, (long)getpid(), __DATE__, __TIME__, g_log_limit / (1024 * 1024));
++    write_file("/sdcard/Download/Krypton-Fixed/renderer-log-INFO.txt", info);
++    if (g_fp) {
++        fputs(info, g_fp);
++        fflush(g_fp);
++    }
++    ts(envmb, sizeof(envmb));
++    snprintf(info, sizeof(info), "NGGLOG init dir=%s pid=%ld t=%s\n", g_dir, (long)getpid(), envmb);
++    __android_log_write(ANDROID_LOG_INFO, "NGGLOG", info);
++}
++
++/* internal printf into a given FILE with size limiting for the main log */
++static void vprint_fp(FILE* f, const char* fmt, va_list ap) {
++    if (!f) return;
++    char tmp[8192];
++    int n = vsnprintf(tmp, sizeof(tmp), fmt, ap);
++    if (n <= 0) return;
++    if (n > (int)sizeof(tmp) - 1) n = (int)sizeof(tmp) - 1;
++    fwrite(tmp, 1, n, f);
++    if (f == g_fp) g_log_bytes += n;
++}
++
++static void logf_main(const char* fmt, ...) {
++    if (g_disabled || !g_fp) return;
++    va_list ap;
++    va_start(ap, fmt);
++    vprint_fp(g_fp, fmt, ap);
++    va_end(ap);
++}
++
++static void logf_anom(const char* fmt, ...) {
++    if (g_disabled || !g_anom) return;
++    va_list ap;
++    va_start(ap, fmt);
++    vprint_fp(g_anom, fmt, ap);
++    va_end(ap);
++}
++
++static void logf_shader(const char* fmt, ...) {
++    if (g_disabled || !g_shader) return;
++    va_list ap;
++    va_start(ap, fmt);
++    vprint_fp(g_shader, fmt, ap);
++    va_end(ap);
++}
++
++/* rotate main file if too big, preserving the most recent half */
++static void maybe_rotate(void) {
++    if (!g_fp || g_log_bytes < g_log_limit) return;
++    fflush(g_fp);
++    fclose(g_fp);
++    g_fp = NULL;
++
++    char prev[640];
++    snprintf(prev, sizeof(prev), "%s.prev", g_fp_path);
++    unlink(prev);
++    rename(g_fp_path, prev);
++
++    g_fp = fopen(g_fp_path, "wb");
++    g_log_bytes = 0;
++    if (g_fp) {
++        setvbuf(g_fp, NULL, _IOFBF, 8 * 1024 * 1024);
++        logf_main("=== ROTATED === previous=%s\n", prev);
++    }
++}
++
++void ngg_log_flush(void) {
++    pthread_mutex_lock(&g_mtx);
++    if (g_fp) fflush(g_fp);
++    if (g_anom) fflush(g_anom);
++    if (g_shader) fflush(g_shader);
++    pthread_mutex_unlock(&g_mtx);
++}
++
++void ngg_log_frame(const char* tag) {
++    ngg_log_init();
++    if (g_disabled) return;
++    pthread_mutex_lock(&g_mtx);
++    logf_main("=== FRAME %llu END tag=%s draws_in_frame=%llu total_draws=%llu anomalies=%llu comp=%s ===\n",
++              ++g_frame, tag ? tag : "?", g_frame_draws, g_draw, g_anomalies);
++    if (g_fp) fflush(g_fp);
++    if (g_anom) fflush(g_anom);
++    if (g_shader) fflush(g_shader);
++    g_frame_draws = 0;
++    maybe_rotate();
++    pthread_mutex_unlock(&g_mtx);
++}
++
++void ngg_log_use_program(GLuint prog) {
++    ngg_log_init();
++    if (g_disabled) return;
++    pthread_mutex_lock(&g_mtx);
++    g_cur_prog = prog;
++    logf_main("USE_PROGRAM prog=%u (f=%llu)\n", prog, g_frame);
++    pthread_mutex_unlock(&g_mtx);
++}
++
++void ngg_log_shader_src(GLuint id, GLenum type, const char* src) {
++    ngg_log_init();
++    if (g_disabled || !src) return;
++    pthread_mutex_lock(&g_mtx);
++    logf_shader("\n===== SHADER id=%u type=%s len=%d =====\n%s\n===== END SHADER id=%u =====\n",
++                id, (type == GL_VERTEX_SHADER) ? "VERTEX" : (type == GL_FRAGMENT_SHADER ? "FRAGMENT" : "OTHER"),
++                (int)strlen(src), src, id);
++    if (g_shader) fflush(g_shader);
++    pthread_mutex_unlock(&g_mtx);
++}
++
++void ngg_log_link(GLuint prog, GLuint vsh, GLuint fsh, GLuint csh) {
++    ngg_log_init();
++    if (g_disabled) return;
++    pthread_mutex_lock(&g_mtx);
++    logf_main("LINK prog=%u vsh=%u fsh=%u csh=%u (f=%llu)\n", prog, vsh, fsh, csh, g_frame);
++    pthread_mutex_unlock(&g_mtx);
++}
++
++void ngg_log_attr_spec(int index, GLint size, GLenum type, GLint normalized, GLint integer,
++                       GLsizei stride, const void* ptr, GLuint real_buffer) {
++    ngg_log_init();
++    if (g_disabled) return;
++    pthread_mutex_lock(&g_mtx);
++    logf_main("  ATTRSPEC f=%llu prog=%u idx=%d size=%d type=%s norm=%d int=%d stride=%d ptr=%lld realbuf=%u\n",
++              g_frame, g_cur_prog, index, size, TYPE_NAME(type), normalized, integer, stride,
++              (long long)(intptr_t)ptr, real_buffer);
++    pthread_mutex_unlock(&g_mtx);
++}
++
++void ngg_log_buffer_data(const char* op, GLenum target, GLuint id, long long size,
++                         const void* data, GLenum usage) {
++    ngg_log_init();
++    if (g_disabled) return;
++    pthread_mutex_lock(&g_mtx);
++    logf_main("BUF %s tgt=0x%x id=%u size=%lld data=%s usage=0x%x (f=%llu)\n",
++              op, target, id, size, data ? "yes" : "NULL", usage, g_frame);
++    if (data && size > 0) {
++        const unsigned char* p = (const unsigned char*)data;
++        int n = (int)(size < 32 ? size : 32);
++        logf_main("  BUFHEAD id=%u hex=", id);
++        for (int i = 0; i < n; i++) logf_main("%02x", p[i]);
++        logf_main("\n");
++    }
++    pthread_mutex_unlock(&g_mtx);
++}
++
++void ngg_log_buffer_subdata(const char* op, GLenum target, GLuint id, long long offset,
++                            long long size, const void* data) {
++    ngg_log_init();
++    if (g_disabled) return;
++    pthread_mutex_lock(&g_mtx);
++    logf_main("BUF %s tgt=0x%x id=%u off=%lld size=%lld data=%s (f=%llu)\n",
++              op, target, id, offset, size, data ? "yes" : "NULL", g_frame);
++    if (data && size > 0) {
++        const unsigned char* p = (const unsigned char*)data;
++        int n = (int)(size < 32 ? size : 32);
++        logf_main("  SUBHEAD id=%u hex=", id);
++        for (int i = 0; i < n; i++) logf_main("%02x", p[i]);
++        logf_main("\n");
++    }
++    pthread_mutex_unlock(&g_mtx);
++}
++
++void ngg_log_buffer_map(const char* op, GLenum target, GLuint id, long long offset,
++                        long long length, int access) {
++    ngg_log_init();
++    if (g_disabled) return;
++    pthread_mutex_lock(&g_mtx);
++    logf_main("BUF %s tgt=0x%x id=%u off=%lld len=%lld access=0x%x (f=%llu)\n",
++              op, target, id, offset, length, access, g_frame);
++    pthread_mutex_unlock(&g_mtx);
++}
++
++void ngg_log_buffer_copy(GLenum readTarget, GLenum writeTarget, GLuint readId,
++                         GLuint writeId, long long readOffset, long long writeOffset,
++                         long long size) {
++    ngg_log_init();
++    if (g_disabled) return;
++    pthread_mutex_lock(&g_mtx);
++    logf_main("BUF COPY rt=0x%x wt=0x%x rid=%u wid=%u roff=%lld woff=%lld size=%lld (f=%llu)\n",
++              readTarget, writeTarget, readId, writeId, readOffset, writeOffset, size, g_frame);
++    pthread_mutex_unlock(&g_mtx);
++}
++
++void ngg_log_buffer_delete(GLuint id) {
++    ngg_log_init();
++    if (g_disabled) return;
++    pthread_mutex_lock(&g_mtx);
++    logf_main("BUF DELETE id=%u (f=%llu)\n", id, g_frame);
++    pthread_mutex_unlock(&g_mtx);
++}
++
++static void dump_indices(const char* label, glbuffer_t* ebo, const void* off,
++                         GLsizei count, GLenum type, int nfirst, int scan,
++                         long long* out_min, long long* out_max, int* out_oob) {
++    int isz = index_size(type);
++    const unsigned char* base;
++    long long avail;
++    long long offb;
++    if (ebo && ebo->data) {
++        base = (const unsigned char*)ebo->data;
++        avail = ebo->size;
++        offb = (long long)(intptr_t)off;
++    } else {
++        base = (const unsigned char*)off;
++        avail = -1;
++        offb = 0;
++    }
++    long long mn = -1, mx = -1;
++    int oob = 0;
++    int n = count;
++    if (n < 0) n = 0;
++    int lim = (scan > 0 && n > scan) ? scan : n;
++
++    logf_main("    IDX %s ebo=%u eboReal=%u eboSize=%lld off=%lld count=%d first=[",
++              label, ebo ? ebo->buffer : 0, ebo ? ebo->real_buffer : 0, ebo ? (long long)ebo->size : 0LL,
++              offb, count);
++    for (int j = 0; j < lim; j++) {
++        long long p = offb + (long long)j * isz;
++        if (avail >= 0 && p + isz > avail) {
++            oob++;
++            if (j < nfirst) logf_main("<OOB>");
++            break;
++        }
++        unsigned long long v = read_index(base + p, type);
++        if (mn < 0 || (long long)v < mn) mn = (long long)v;
++        if ((long long)v > mx) mx = (long long)v;
++        if (j < nfirst) logf_main("%llu%s", v, (j + 1 < nfirst && j + 1 < lim) ? "," : "");
++    }
++    if (out_min) *out_min = mn;
++    if (out_max) *out_max = mx;
++    if (out_oob) *out_oob = oob;
++    logf_main("] min=%lld max=%lld oob=%d\n", mn, mx, oob);
++}
++
++static void dump_attr_vertices(const vertexattrib_t* a) {
++    if (!a->enabled) return;
++    int csz = gl_sizeof(a->type) * a->size;
++    if (csz <= 0) csz = 4;
++    int nv = 2;
++    int stride = a->stride ? a->stride : csz;
++
++    const unsigned char* src = NULL;
++    long long avail = -1;
++    long long baseoff = 0;
++    if (a->buffer) {
++        src = (const unsigned char*)a->buffer->data;
++        avail = a->buffer->data ? (long long)a->buffer->size : 0;
++        baseoff = (long long)(intptr_t)a->pointer;
++    } else {
++        src = (const unsigned char*)a->pointer;
++        baseoff = 0;
++    }
++    if (!src) {
++        logf_main("    ATTRV i=? buf=%u real=%u size=%lld ptr=%lld NODATA\n",
++                  a->buffer ? a->buffer->buffer : 0, a->real_buffer,
++                  a->buffer ? (long long)a->buffer->size : 0LL, (long long)(intptr_t)a->pointer);
++        return;
++    }
++    int dumpb = csz < 16 ? csz : 16;
++    logf_main("    ATTRV verts=");
++    for (int v = 0; v < nv; v++) {
++        long long off = baseoff + (long long)v * stride;
++        if (avail >= 0 && off + dumpb > avail) {
++            logf_main("[v%d OOB off=%lld]", v, off);
++            continue;
++        }
++        logf_main("[v%d ", v);
++        for (int b = 0; b < dumpb; b++) logf_main("%02x", src[off + b]);
++        logf_main("]");
++    }
++    logf_main("\n");
++}
++
++static long long vertex_capacity(void) {
++    /* best-effort: use the largest enabled attribute buffer */
++    if (!glstate || !glstate->vao) return -1;
++    glvao_t* vao = glstate->vao;
++    long long cap = -1;
++    for (int i = 0; i < hardext.maxvattrib; i++) {
++        vertexattrib_t* a = &vao->vertexattrib[i];
++        if (!a->enabled || !a->buffer || !a->buffer->data) continue;
++        int csz = gl_sizeof(a->type) * a->size;
++        if (csz <= 0) continue;
++        int stride = a->stride ? a->stride : csz;
++        long long c = (long long)a->buffer->size / stride;
++        if (c > cap) cap = c;
++    }
++    return cap;
++}
++
++static void snapshot_common(const char* tag, GLenum mode, GLenum type, GLsizei count,
++                            GLint basevertex, GLsizei primcount) {
++    glvao_t* vao = glstate ? glstate->vao : NULL;
++    glbuffer_t* ebo = vao ? vao->elements : NULL;
++    glbuffer_t* vbo = vao ? vao->vertex : NULL;
++    GLuint prog = 0, vsh = 0, fsh = 0;
++    if (glstate && glstate->glsl) {
++        prog = glstate->glsl->program;
++        if (glstate->glsl->glprogram) {
++            vsh = glstate->glsl->glprogram->last_vert ? glstate->glsl->glprogram->last_vert->id : 0;
++            fsh = glstate->glsl->glprogram->last_frag ? glstate->glsl->glprogram->last_frag->id : 0;
++        }
++    }
++    logf_main("DRAW f=%llu #=%llu prog=%u vsh=%u fsh=%u tag=%s mode=%s type=%s count=%d "
++              "basevertex=%d primcount=%d vao=%u vbo=%u vboReal=%u vboSize=%lld\n",
++              g_frame, g_draw, prog, vsh, fsh, tag, MODE_NAME(mode), TYPE_NAME(type), count,
++              basevertex, primcount, vao ? vao->array : 0,
++              vbo ? vbo->buffer : 0, vbo ? vbo->real_buffer : 0, vbo ? (long long)vbo->size : 0LL);
++
++    if (!vao) {
++        logf_main("    NO_VAO\n");
++        return;
++    }
++    int nattr = 0;
++    for (int i = 0; i < hardext.maxvattrib; i++) {
++        vertexattrib_t* a = &vao->vertexattrib[i];
++        if (!a->enabled) continue;
++        nattr++;
++        logf_main("    ATTR i=%d size=%d type=%s norm=%d int=%d stride=%d ptr=%lld buf=%u bufReal=%u bufsize=%lld\n",
++                  i, a->size, TYPE_NAME(a->type), a->normalized, a->integer, a->stride,
++                  (long long)(intptr_t)a->pointer,
++                  a->buffer ? a->buffer->buffer : 0, a->real_buffer,
++                  a->buffer ? (long long)a->buffer->size : 0LL);
++        dump_attr_vertices(a);
++    }
++    if (nattr == 0) logf_main("    ATTR none_enabled\n");
++}
++
++void ngg_log_draw_arrays(const char* tag, GLenum mode, GLint first, GLsizei count, GLsizei primcount) {
++    ngg_log_init();
++    if (g_disabled) return;
++    pthread_mutex_lock(&g_mtx);
++    g_draw++;
++    g_frame_draws++;
++    logf_main("--- ARRAYS first=%d ---\n", first);
++    snapshot_common(tag, mode, 0, count, 0, primcount);
++    pthread_mutex_unlock(&g_mtx);
++}
++
++void ngg_log_draw_elements(const char* tag, GLenum mode, GLsizei count, GLenum type,
++                           const void* indices, GLint basevertex) {
++    ngg_log_init();
++    if (g_disabled) return;
++    pthread_mutex_lock(&g_mtx);
++    g_draw++;
++    g_frame_draws++;
++    snapshot_common(tag, mode, type, count, basevertex, 1);
++
++    glvao_t* vao = glstate ? glstate->vao : NULL;
++    glbuffer_t* ebo = vao ? vao->elements : NULL;
++    long long mn = -1, mx = -1;
++    int oob = 0;
++    dump_indices("elem", ebo, indices, count, type, 24, 8192, &mn, &mx, &oob);
++
++    long long cap = vertex_capacity();
++    int anom = 0;
++    char why[256];
++    why[0] = 0;
++    if (oob) {
++        anom = 1;
++        snprintf(why + strlen(why), sizeof(why) - strlen(why), "index_oob(%d) ", oob);
++    }
++    if (mx >= 0 && cap > 0 && (mx + (basevertex > 0 ? basevertex : 0)) >= cap) {
++        anom = 1;
++        snprintf(why + strlen(why), sizeof(why) - strlen(why), "idx>=vcap(max=%lld cap=%lld bv=%d) ", mx, cap, basevertex);
++    }
++    if (!ebo && indices) {
++        anom = 1;
++        snprintf(why + strlen(why), sizeof(why) - strlen(why), "indexed_no_ebo ");
++    }
++    if (basevertex < -100000 || basevertex > 100000000) {
++        anom = 1;
++        snprintf(why + strlen(why), sizeof(why) - strlen(why), "basevertex_weird(%d) ", basevertex);
++    }
++    if (anom) {
++        g_anomalies++;
++        logf_main("    !!! ANOMALY %s\n", why);
++        logf_anom("ANOMALY f=%llu #=%llu tag=%s mode=%s type=%s count=%d basevertex=%d why=%s idxmin=%lld idxmax=%lld vcap=%lld ebo=%u/%u eboSize=%lld\n",
++                  g_frame, g_draw, tag, MODE_NAME(mode), TYPE_NAME(type), count, basevertex, why, mn, mx, cap,
++                  ebo ? ebo->buffer : 0, ebo ? ebo->real_buffer : 0, ebo ? (long long)ebo->size : 0LL);
++    }
++    pthread_mutex_unlock(&g_mtx);
++}
++
++void ngg_log_draw_elements_multi(const char* tag, GLenum mode, GLsizei primcount, GLenum type,
++                                 const void* const* indices, const GLsizei* counts,
++                                 const GLint* basevertex) {
++    ngg_log_init();
++    if (g_disabled) return;
++    pthread_mutex_lock(&g_mtx);
++    g_draw++;
++    g_frame_draws++;
++    logf_main("--- MULTI primcount=%d ---\n", primcount);
++    snapshot_common(tag, mode, type, -1, 0, primcount);
++
++    glvao_t* vao = glstate ? glstate->vao : NULL;
++    glbuffer_t* ebo = vao ? vao->elements : NULL;
++    long long cap = vertex_capacity();
++
++    long long sumcnt = 0, allmin = -1, allmax = -1;
++    int totaloob = 0, anomchildren = 0, logged = 0;
++    int lim = primcount;
++    for (int i = 0; i < lim; i++) {
++        long long mn = -1, mx = -1;
++        int oob = 0;
++        dump_indices("child", ebo, indices[i], counts[i], type, 8, 4096, &mn, &mx, &oob);
++        logf_main("    CH i=%d count=%d basevertex=%d idxptr=%lld\n", i, counts[i],
++                  basevertex ? basevertex[i] : 0, (long long)(intptr_t)indices[i]);
++        sumcnt += counts[i];
++        totaloob += oob;
++        if (mn >= 0 && (allmin < 0 || mn < allmin)) allmin = mn;
++        if (mx > allmax) allmax = mx;
++        long long bv = basevertex ? basevertex[i] : 0;
++        if (oob || (mx >= 0 && cap > 0 && (mx + (bv > 0 ? bv : 0)) >= cap) ||
++            (bv < -100000 || bv > 100000000)) {
++            anomchildren++;
++            g_anomalies++;
++            logf_main("    !!! CHILD ANOMALY i=%d count=%d bv=%lld idxmax=%lld vcap=%lld oob=%d\n",
++                      i, counts[i], bv, mx, cap, oob);
++            logf_anom("ANOMALY_MULTI f=%llu #=%llu tag=%s child=%d count=%d basevertex=%lld idxmin=%lld idxmax=%lld vcap=%lld oob=%d ebo=%u/%u eboSize=%lld\n",
++                      g_frame, g_draw, tag, i, counts[i], bv, mn, mx, cap, oob,
++                      ebo ? ebo->buffer : 0, ebo ? ebo->real_buffer : 0, ebo ? (long long)ebo->size : 0LL);
++        }
++        logged++;
++        if (logged >= g_maxchildren && i + 1 < lim) {
++            logf_main("    CH TRUNCATED remaining=%d (set NGG_LOG_MAXCHILD to raise)\n", lim - i - 1);
++            break;
++        }
++    }
++    logf_main("    MULTI_SUMMARY primcount=%d logged=%d sum_counts=%lld idxmin=%lld idxmax=%lld vcap=%lld oobchildren=%d anomalies=%d\n",
++              primcount, logged, sumcnt, allmin, allmax, cap, totaloob, anomchildren);
++    pthread_mutex_unlock(&g_mtx);
++}
+diff --git a/src/gl/ngg_log.h b/src/gl/ngg_log.h
+new file mode 100644
+index 0000000..6c25ad7
+--- /dev/null
++++ b/src/gl/ngg_log.h
+@@ -0,0 +1,44 @@
++#ifndef _GL4ES_NGG_LOG_H_
++#define _GL4ES_NGG_LOG_H_
++
++#include "gles.h"
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++void ngg_log_init(void);
++void ngg_log_frame(const char* tag);
++
++void ngg_log_use_program(GLuint prog);
++void ngg_log_shader_src(GLuint id, GLenum type, const char* src);
++void ngg_log_link(GLuint prog, GLuint vsh, GLuint fsh, GLuint csh);
++void ngg_log_attr_spec(int index, GLint size, GLenum type, GLint normalized, GLint integer,
++                       GLsizei stride, const void* ptr, GLuint real_buffer);
++
++void ngg_log_buffer_data(const char* op, GLenum target, GLuint id, long long size,
++                         const void* data, GLenum usage);
++void ngg_log_buffer_subdata(const char* op, GLenum target, GLuint id, long long offset,
++                            long long size, const void* data);
++void ngg_log_buffer_map(const char* op, GLenum target, GLuint id, long long offset,
++                        long long length, int access);
++void ngg_log_buffer_copy(GLenum readTarget, GLenum writeTarget, GLuint readId,
++                         GLuint writeId, long long readOffset, long long writeOffset,
++                         long long size);
++void ngg_log_buffer_delete(GLuint id);
++
++void ngg_log_draw_arrays(const char* tag, GLenum mode, GLint first, GLsizei count,
++                         GLsizei primcount);
++void ngg_log_draw_elements(const char* tag, GLenum mode, GLsizei count, GLenum type,
++                           const void* indices, GLint basevertex);
++void ngg_log_draw_elements_multi(const char* tag, GLenum mode, GLsizei primcount, GLenum type,
++                                 const void* const* indices, const GLsizei* counts,
++                                 const GLint* basevertex);
++
++void ngg_log_flush(void);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif
+diff --git a/src/gl/program.c b/src/gl/program.c
+index b99bff3..d87997f 100644
+--- a/src/gl/program.c
++++ b/src/gl/program.c
+@@ -10,6 +10,7 @@
+ #include "gl4es.h"
+ #include "glstate.h"
+ #include "loader.h"
++#include "ngg_log.h"
+ #include "shaderconv.h"
+ #include "fpe_shader.h"
+ #include "string_utils.h"
+@@ -959,6 +960,7 @@ void APIENTRY_GL4ES gl4es_glLinkProgram(GLuint program) {
+         // Get Link Status
+         gles_glGetProgramiv(glprogram->id, GL_LINK_STATUS, &glprogram->linked);
+         DBG(SHUT_LOGD(" link status = %d\n", glprogram->linked))
++        ngg_log_link(glprogram->id, glprogram->last_vert?glprogram->last_vert->id:0, glprogram->last_frag?glprogram->last_frag->id:0, glprogram->last_comp?glprogram->last_comp->id:0);
+         if (glprogram->linked) {
+             set_uniforms_default_value(program, glprogram->declarations, MAX_UNIFORM_VARIABLE_NUMBER);
+             fill_program(glprogram);
+@@ -988,6 +990,7 @@ void APIENTRY_GL4ES gl4es_glLinkProgram(GLuint program) {
+ 
+ void APIENTRY_GL4ES gl4es_glUseProgram(GLuint program) {
+     DBG(SHUT_LOGD("glUseProgram(%d) old=%d\n", program, glstate->glsl->program))
++    ngg_log_use_program(program);
+     PUSH_IF_COMPILING(glUseProgram);
+     if (program == 0) {
+         glstate->glsl->program = 0;
+diff --git a/src/gl/shader.c b/src/gl/shader.c
+index 33f4ca3..38cd98d 100644
+--- a/src/gl/shader.c
++++ b/src/gl/shader.c
+@@ -7,6 +7,7 @@
+ #include "gl4es.h"
+ #include "glstate.h"
+ #include "loader.h"
++#include "ngg_log.h"
+ #include "shaderconv.h"
+ #include "vgpu/shaderconv.h"
+ #include "glsl/glsl_for_es.h"
+@@ -702,6 +703,7 @@ void APIENTRY_GL4ES gl4es_glShaderSource(GLuint shader, GLsizei count, const GLc
+         for (int i = 0; i < count; i++)
+             strcat(glshader->source, string[i]);
+     }
++    ngg_log_shader_src(shader, glshader->type, glshader->source);
+     LOAD_GLES2(glShaderSource);
+     if (gles_glShaderSource) {
+         // adapt shader if needed (i.e. not an es2 context and shader is not #version 100)

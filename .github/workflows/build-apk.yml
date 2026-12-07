@@ -35,8 +35,11 @@ jobs:
         run: |
           git -C NGG/NG-GL4ES apply "$GITHUB_WORKSPACE/patches/gl4es-shader-lifetime.patch"
           git -C NGG/NG-GL4ES apply "$GITHUB_WORKSPACE/patches/gl4es-integer-respec.patch"
+          git -C NGG/NG-GL4ES apply "$GITHUB_WORKSPACE/patches/gl4es-diagnostic-log.patch"
           echo "--- verify integer fix ---"
           grep -n "integer != w->integer" NGG/NG-GL4ES/src/gl/fpe.c
+          echo "--- verify logger ---"
+          grep -n "ngg_log" NGG/NG-GL4ES/CMakeLists.txt NGG/NG-GL4ES/src/gl/drawing.c
           echo "--- changed files ---"
           git -C NGG/NG-GL4ES --no-pager diff --stat
 
