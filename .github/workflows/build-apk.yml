@@ -8,6 +8,9 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -20,13 +23,13 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Install SDK components
         run: |
-          yes | sdkmanager --licenses >/dev/null 2>&1 || true
-          sdkmanager "platforms;android-35" "platforms;android-34" "build-tools;35.0.0" "build-tools;34.0.0" "ndk;27.3.13750724" "cmake;3.22.1"
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          SDKMANAGER="$(command -v sdkmanager || true)"
+          if [ -z "$SDKMANAGER" ]; then SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"; fi
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          "$SDKMANAGER" "platforms;android-35" "platforms;android-34" "build-tools;34.0.0" "build-tools;35.0.0" "ndk;27.3.13750724" "cmake;3.22.1"
 
       - name: Apply GL4ES patches
         run: |
@@ -34,11 +37,14 @@ jobs:
           git -C NGG/NG-GL4ES apply "$GITHUB_WORKSPACE/patches/gl4es-integer-respec.patch"
           echo "--- verify integer fix ---"
           grep -n "integer != w->integer" NGG/NG-GL4ES/src/gl/fpe.c
-          echo "--- verify shader lifetime fix ---"
+          echo "--- changed files ---"
           git -C NGG/NG-GL4ES --no-pager diff --stat
 
       - name: Build debug APK
-        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
+        run: |
+          chmod +x gradlew
+          printf 'sdk.dir=%s\n' "$ANDROID_HOME" > local.properties
+          ./gradlew :app:assembleDebug --no-daemon --stacktrace
 
       - name: Show outputs
         if: always()
